@@ -24,6 +24,12 @@ public sealed class AppSettings
     public int MinPriority { get; set; }
     public bool Paused { get; set; }
 
+    /// <summary>
+    /// Gotify application ids whose messages are not notified. Stored as the muted set,
+    /// so apps created later notify by default. Replaced as a whole, never mutated in place.
+    /// </summary>
+    public HashSet<long> MutedAppIds { get; set; } = [];
+
     [JsonIgnore]
     public string Token
     {

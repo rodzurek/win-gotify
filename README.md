@@ -8,6 +8,7 @@ Tray app that connects to a [Gotify](https://gotify.net) server and shows its me
 - Messages that arrived while the PC was off or offline are shown on reconnect: the newest 5 one by one, then a summary toast for the rest. History is not replayed on first run.
 - Toast shows title, message, the Gotify app's name and image.
 - Priority like the Android client: 1–3 silent, 4–7 normal, 8+ stays on screen until dismissed. A minimum priority can be set.
+- Per-app filter: Settings lists the server's apps; uncheck one to stop its notifications. New apps notify by default.
 - Clicking a toast opens `extras.client::notification.click.url` when the sender sets one, otherwise the Gotify web UI. Only `http`/`https` links open.
 - Tray menu: Open Gotify, Pause notifications, Settings, Reconnect, Exit. Left-click opens the web UI.
 - Optional start with Windows (`HKCU\...\Run`).

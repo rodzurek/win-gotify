@@ -8,9 +8,27 @@ internal sealed class SettingsForm : Form
     private readonly CheckBox _startup;
     private readonly Label _result;
     private readonly Button _test;
+    private readonly CheckedListBox _apps;
+    private readonly Label _appsStatus;
+    private readonly Button _reloadApps;
+
+    private readonly string _originalUrl;
+    private readonly HashSet<long> _originalMuted;
+    private HashSet<long> _muted;
+    /// <summary>Server URL the app list was loaded from; null until a load succeeds.</summary>
+    private string? _appsLoadedFor;
+
+    private sealed record AppItem(long Id, string Name)
+    {
+        public override string ToString() => Name;
+    }
 
     public SettingsForm(AppSettings settings)
     {
+        _originalUrl = settings.ServerUrl;
+        _originalMuted = [.. settings.MutedAppIds];
+        _muted = [.. settings.MutedAppIds];
+
         Text = "Gotify for Windows – Settings";
         Icon = TrayIcons.App;
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -50,6 +68,24 @@ internal sealed class SettingsForm : Form
         });
         AddRow(grid, "Minimum priority", _minPriority);
         AddRow(grid, "", _startup);
+
+        _apps = new CheckedListBox
+        {
+            CheckOnClick = true,
+            IntegralHeight = false,
+            Height = 150,
+            Dock = DockStyle.Fill,
+            Sorted = true,
+        };
+        _appsStatus = new Label { AutoSize = true, MaximumSize = new Size(260, 0), ForeColor = SystemColors.GrayText };
+        _reloadApps = new Button { Text = "Reload", AutoSize = true };
+        _reloadApps.Click += async (_, _) => await LoadAppsAsync();
+        var appsFooter = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty };
+        appsFooter.Controls.AddRange([_reloadApps, _appsStatus]);
+        _appsStatus.Margin = new Padding(6, 7, 0, 0);
+
+        AddRow(grid, "Notify from apps", _apps);
+        AddRow(grid, "", appsFooter);
         AddRow(grid, "", _result);
 
         _test = new Button { Text = "Test connection", AutoSize = true };
@@ -72,6 +108,78 @@ internal sealed class SettingsForm : Form
         Controls.Add(grid);
         AcceptButton = save;
         CancelButton = cancel;
+
+        Shown += async (_, _) => await LoadAppsAsync();
+    }
+
+    /// <summary>
+    /// Ids of apps left unchecked. Apps no longer on the server are dropped. When the list
+    /// could not be loaded for the URL being saved, the old set is kept for the same server
+    /// and cleared for a different one, since ids from another server mean nothing.
+    /// </summary>
+    public HashSet<long> MutedAppIds
+    {
+        get
+        {
+            if (_appsLoadedFor == ServerUrl)
+            {
+                RememberChecks();
+                var listed = _apps.Items.Cast<AppItem>().Select(a => a.Id).ToHashSet();
+                return _muted.Where(listed.Contains).ToHashSet();
+            }
+            return ServerUrl == _originalUrl ? [.. _originalMuted] : [];
+        }
+    }
+
+    private void RememberChecks()
+    {
+        for (var i = 0; i < _apps.Items.Count; i++)
+        {
+            var app = (AppItem)_apps.Items[i];
+            if (_apps.GetItemChecked(i)) _muted.Remove(app.Id);
+            else _muted.Add(app.Id);
+        }
+    }
+
+    private async Task LoadAppsAsync()
+    {
+        if (!TryValidateInput(out _))
+        {
+            _appsStatus.Text = "Enter the server URL and token, then click Reload.";
+            return;
+        }
+
+        RememberChecks();
+        var url = ServerUrl;
+        _reloadApps.Enabled = false;
+        _appsStatus.ForeColor = SystemColors.GrayText;
+        _appsStatus.Text = "Loading…";
+        try
+        {
+            using var client = new GotifyClient(url, Token);
+            var apps = await client.GetApplicationsAsync();
+
+            _apps.BeginUpdate();
+            _apps.Items.Clear();
+            foreach (var app in apps)
+            {
+                var name = string.IsNullOrWhiteSpace(app.Name) ? $"App {app.Id}" : app.Name;
+                _apps.Items.Add(new AppItem(app.Id, name), !_muted.Contains(app.Id));
+            }
+            _apps.EndUpdate();
+
+            _appsLoadedFor = url;
+            _appsStatus.Text = apps.Count == 0 ? "No apps on this server yet." : "Uncheck an app to stop its notifications.";
+        }
+        catch (Exception ex)
+        {
+            _appsStatus.ForeColor = Color.Firebrick;
+            _appsStatus.Text = $"Could not load apps: {ex.Message}";
+        }
+        finally
+        {
+            _reloadApps.Enabled = true;
+        }
     }
 
     public string ServerUrl => GotifyClient.NormalizeBaseUrl(_url.Text);
@@ -111,6 +219,8 @@ internal sealed class SettingsForm : Form
         var err = await client.TestAsync();
         ShowResult(err ?? "Connected. Token accepted.", ok: err is null);
         _test.Enabled = true;
+        if (err is null && _appsLoadedFor != ServerUrl)
+            await LoadAppsAsync();
     }
 
     private void OnSave()

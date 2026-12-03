@@ -128,7 +128,7 @@ internal sealed class TrayApp : ApplicationContext
         }
 
         if (_settings.Paused) return;
-        var shown = missed.Where(m => m.Priority >= _settings.MinPriority).ToList();
+        var shown = missed.Where(ShouldNotify).ToList();
         foreach (var m in shown.TakeLast(MaxReplay))
             await ShowAsync(client, m);
         if (shown.Count > MaxReplay)
@@ -145,7 +145,7 @@ internal sealed class TrayApp : ApplicationContext
             _settings.LastMessageId = m.Id;
             SaveSettings();
         }
-        if (_settings.Paused || m.Priority < _settings.MinPriority) return;
+        if (_settings.Paused || !ShouldNotify(m)) return;
         try
         {
             await ShowAsync(client, m);
@@ -155,6 +155,9 @@ internal sealed class TrayApp : ApplicationContext
             // A toast that fails to show must not take the app down.
         }
     }
+
+    private bool ShouldNotify(GotifyMessage m) =>
+        m.Priority >= _settings.MinPriority && !_settings.MutedAppIds.Contains(m.AppId);
 
     private async Task ShowAsync(GotifyClient client, GotifyMessage m)
     {
@@ -223,6 +226,7 @@ internal sealed class TrayApp : ApplicationContext
         _settings.ServerUrl = form.ServerUrl;
         _settings.Token = form.Token;
         _settings.MinPriority = form.MinPriority;
+        _settings.MutedAppIds = form.MutedAppIds;
         SaveSettings();
 
         try
