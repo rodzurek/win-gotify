@@ -13,7 +13,7 @@ Tray app that connects to a [Gotify](https://gotify.net) server and shows its me
 - Tray menu: Open Gotify, Pause notifications, Settings, Reconnect, Exit. Left-click opens the web UI.
 - Optional start with Windows (`HKCU\...\Run`).
 
-Tray icon: the logo alone when connected, with an amber dot while connecting, a red dot when offline, greyed out when paused.
+Tray icon: the logo alone when connected, with an amber dot while connecting, a red dot when offline, greyed out when paused. A larger red dot at top-right means notifications are still waiting in Action Center; it clears once you dismiss them there.
 
 The exe icon (`GotifyWin/app.ico`, also used for toasts) is built from `GotifyWin/favicon-196x196.png` in sizes 16–256.
 

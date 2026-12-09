@@ -9,10 +9,17 @@ internal sealed class TrayApp : ApplicationContext
     /// <summary>How many messages missed while offline are shown one by one; the rest get one summary toast.</summary>
     private const int MaxReplay = 5;
 
+    /// <summary>
+    /// How often Action Center is checked for this app's toasts. An unpackaged app gets no event
+    /// when the user clears one, so the unread dot is kept current by polling.
+    /// </summary>
+    private const int UnreadPollMs = 2000;
+
     private readonly SynchronizationContext _ui;
     private readonly NotifyIcon _tray;
     private readonly ToolStripMenuItem _status;
     private readonly ToolStripMenuItem _pause;
+    private readonly System.Windows.Forms.Timer _unreadTimer = new() { Interval = UnreadPollMs };
     private readonly AppSettings _settings = AppSettings.Load();
     private readonly AppImageCache _images = new();
     private readonly object _lock = new();
@@ -22,6 +29,7 @@ internal sealed class TrayApp : ApplicationContext
     private ConnectionState _state = ConnectionState.Disconnected;
     private string? _stateDetail;
     private SettingsForm? _settingsForm;
+    private int _unread;
 
     public TrayApp()
     {
@@ -49,7 +57,7 @@ internal sealed class TrayApp : ApplicationContext
 
         _tray = new NotifyIcon
         {
-            Icon = TrayIcons.Offline,
+            Icon = TrayIcons.Offline.Normal,
             Text = "Gotify",
             ContextMenuStrip = menu,
             Visible = true,
@@ -60,12 +68,15 @@ internal sealed class TrayApp : ApplicationContext
         };
 
         ToastNotificationManagerCompat.OnActivated += OnToastActivated;
+        _unreadTimer.Tick += (_, _) => RefreshUnread();
+        _unreadTimer.Start();
 
         if (_settings.IsConfigured)
             StartClient();
         else
             _ui.Post(_ => ShowSettings(), null);
 
+        RefreshUnread();
         UpdateTray();
     }
 
@@ -135,6 +146,7 @@ internal sealed class TrayApp : ApplicationContext
             Notifier.ShowSummary("Gotify",
                 $"{shown.Count - MaxReplay} more messages arrived while you were offline.",
                 client.BaseUrl);
+        _ui.Post(_ => RefreshUnread(), null);
     }
 
     private async Task HandleLiveAsync(GotifyClient client, GotifyMessage m)
@@ -164,6 +176,7 @@ internal sealed class TrayApp : ApplicationContext
         var app = await GetAppAsync(client, m.AppId);
         var logo = await _images.GetAsync(client, app);
         Notifier.Show(m, app?.Name, logo, SafeUrl(m.ClickUrl) ?? client.BaseUrl);
+        _ui.Post(_ => RefreshUnread(), null);
     }
 
     private async Task<GotifyApplication?> GetAppAsync(GotifyClient client, long appId)
@@ -186,6 +199,23 @@ internal sealed class TrayApp : ApplicationContext
 
     // ---- UI ---------------------------------------------------------------------
 
+    /// <summary>Counts this app's toasts still in Action Center and updates the tray if it changed.</summary>
+    private void RefreshUnread()
+    {
+        int count;
+        try
+        {
+            count = ToastNotificationManagerCompat.History.GetHistory().Count;
+        }
+        catch (Exception)
+        {
+            return; // Notification platform unavailable: leave the dot as it is.
+        }
+        if (count == _unread) return;
+        _unread = count;
+        UpdateTray();
+    }
+
     private void UpdateTray()
     {
         var (icon, text) = _settings.Paused
@@ -199,11 +229,11 @@ internal sealed class TrayApp : ApplicationContext
                 _ => (TrayIcons.Offline, "Disconnected"),
             };
 
-        _tray.Icon = icon;
+        _tray.Icon = _unread > 0 ? icon.Unread : icon.Normal;
         _status.Text = _stateDetail is null || _state == ConnectionState.Connected ? text : $"{text}: {_stateDetail}";
         if (_status.Text.Length > 80) _status.Text = _status.Text[..80] + "…";
 
-        var tip = $"Gotify – {text}";
+        var tip = _unread > 0 ? $"Gotify – {text} – {_unread} unread" : $"Gotify – {text}";
         _tray.Text = tip.Length > 127 ? tip[..127] : tip;
     }
 
@@ -293,6 +323,7 @@ internal sealed class TrayApp : ApplicationContext
     private void Exit()
     {
         StopClient();
+        _unreadTimer.Dispose();
         _tray.Visible = false;
         _tray.Dispose();
         ExitThread();
